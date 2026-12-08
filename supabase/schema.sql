@@ -48,6 +48,17 @@ create table if not exists public.past_guests (
   created_at timestamptz not null default now()
 );
 
+-- Public professional contact for each suggested guest, keyed by name so it survives across weeks.
+-- Private: RLS on and no anon policy, so the public hub cannot read it (only the service key can).
+create table if not exists public.guest_contacts (
+  name       text primary key,
+  email      text,
+  source     text,
+  note       text,
+  updated_at timestamptz not null default now()
+);
+alter table public.guest_contacts enable row level security;
+
 alter table public.runs        enable row level security;
 alter table public.guests      enable row level security;
 alter table public.feedback    enable row level security;

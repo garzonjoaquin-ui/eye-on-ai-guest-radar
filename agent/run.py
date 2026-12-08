@@ -504,6 +504,44 @@ Use "NAME || none" if you found nothing that clearly shows that person."""
     return {name: url for name, url in found.items() if url.startswith("http")}
 
 
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+def claude_find_contacts(sb, guests):
+    """Look up a publicly listed professional email for each guest not already in guest_contacts.
+    Saved privately (guest_contacts has no anon policy, so the hub never shows it)."""
+    try:
+        known = {r["name"].lower() for r in sb.select("guest_contacts", "select=name&email=not.is.null")}
+    except Exception as e:
+        log(f"  guest_contacts not available, skipping contacts: {e}")
+        return
+    todo = [g for g in guests if g["name"].lower() not in known]
+    if not todo:
+        return
+    people = "\n".join(f"- {g['name']} ({g['role']}, {g['org']})" for g in todo)
+    prompt = f"""For each person below, find a PUBLICLY LISTED professional email to invite them to a podcast:
+their own address on a university, company or personal site, or failing that their organization's press/media address.
+Only give an address you actually saw written on a page in your results. Never construct or guess one from a
+name pattern, and never use paid email-finder sites.
+
+{people}
+
+Answer with one line per person, exactly in this format and nothing else:
+NAME || email || URL of the page where you saw it
+Use "NAME || none" if you found no published address."""
+    tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 2 * len(todo)}]
+    rows = []
+    for name, value in parse_pairs(claude_search(prompt, tools, "contact search")).items():
+        email, _, source = (x.strip() for x in value.partition("||"))
+        g = next((g for g in todo if g["name"].lower() == name), None)
+        if g and EMAIL_RE.match(email):
+            rows.append({"name": g["name"], "email": email, "source": source or None,
+                         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()})
+    if rows:
+        sb.insert("guest_contacts", rows, upsert=True)
+    log(f"  contacts saved for {len(rows)}/{len(todo)} new guests")
+
+
 def clean(result, mem):
     reusable = {g["name"].lower() for g in mem.get("carryover", [])}
     taken = {n.lower() for n in mem["already_suggested"]} - reusable
@@ -692,6 +730,12 @@ def main():
     if sb:
         rid = publish(sb, week, result, audio_url, seconds, model, args.force, published=not args.hidden)
         log(f"Published run {rid} for week {week}")
+        if engine == "claude" or os.environ.get("ANTHROPIC_API_KEY"):
+            try:
+                log("Looking up guest contacts…")
+                claude_find_contacts(sb, result["guests"])
+            except Exception as e:
+                log(f"Contact search failed, continuing without: {e}")
     else:
         log(f"Dry run saved to {out_dir}")
 
