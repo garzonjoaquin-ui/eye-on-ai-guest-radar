@@ -74,6 +74,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .prev { font-size: 13px; background: #2b2412; color: #f1cf7a; border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; }
 h4 { margin: 12px 0 2px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
 .card p { margin: 0; }
+.sources a.contact { font-weight: 600; }
 .sources { margin-top: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 16px; }
 .actions button { flex: 1 1 auto; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);

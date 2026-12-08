@@ -177,8 +177,13 @@
       const src = node.querySelector(".sources");
       (g.sources || []).forEach((s) => {
         const a = document.createElement("a");
-        a.href = s.url; a.target = "_blank"; a.rel = "noopener";
-        a.textContent = `↗ ${s.title}`;
+        if (s.contact) {
+          a.href = s.url; a.className = "contact";
+          a.textContent = `✉ ${s.title}`;
+        } else {
+          a.href = s.url; a.target = "_blank"; a.rel = "noopener";
+          a.textContent = `↗ ${s.title}`;
+        }
         src.appendChild(a);
       });
 

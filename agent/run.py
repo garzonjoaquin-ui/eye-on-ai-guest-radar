@@ -507,15 +507,26 @@ Use "NAME || none" if you found nothing that clearly shows that person."""
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
-def claude_find_contacts(sb, guests):
-    """Look up a publicly listed professional email for each guest not already in guest_contacts.
-    Saved privately (guest_contacts has no anon policy, so the hub never shows it)."""
-    try:
-        known = {r["name"].lower() for r in sb.select("guest_contacts", "select=name&email=not.is.null")}
-    except Exception as e:
-        log(f"  guest_contacts not available, skipping contacts: {e}")
-        return
-    todo = [g for g in guests if g["name"].lower() not in known]
+def contact_entry(email, found_at=None):
+    return {"title": email, "url": f"mailto:{email}", "contact": True, "found_at": found_at}
+
+
+def add_contacts(sb, guests):
+    """Attach a publicly listed professional email to each guest as a 'contact' entry in its sources
+    (the hub shows it as an email link). Reuses emails found in earlier weeks before searching."""
+    known = {}
+    if sb and guests:
+        names = ",".join('"' + g["name"].replace('"', "") + '"' for g in guests)
+        for row in sb.select("guests", "select=name,sources&name=in.(" + urllib.parse.quote(names) + ")"):
+            for s in row.get("sources") or []:
+                if s.get("contact"):
+                    known[row["name"].lower()] = s
+    todo = []
+    for g in guests:
+        if g["name"].lower() in known:
+            g["sources"] = g.get("sources", []) + [known[g["name"].lower()]]
+        else:
+            todo.append(g)
     if not todo:
         return
     people = "\n".join(f"- {g['name']} ({g['role']}, {g['org']})" for g in todo)
@@ -530,16 +541,14 @@ Answer with one line per person, exactly in this format and nothing else:
 NAME || email || URL of the page where you saw it
 Use "NAME || none" if you found no published address."""
     tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 2 * len(todo)}]
-    rows = []
+    found = 0
     for name, value in parse_pairs(claude_search(prompt, tools, "contact search")).items():
         email, _, source = (x.strip() for x in value.partition("||"))
         g = next((g for g in todo if g["name"].lower() == name), None)
         if g and EMAIL_RE.match(email):
-            rows.append({"name": g["name"], "email": email, "source": source or None,
-                         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()})
-    if rows:
-        sb.insert("guest_contacts", rows, upsert=True)
-    log(f"  contacts saved for {len(rows)}/{len(todo)} new guests")
+            g["sources"] = g.get("sources", []) + [contact_entry(email, source or None)]
+            found += 1
+    log(f"  emails found for {found}/{len(todo)} guests ({len(guests) - len(todo)} reused)")
 
 
 def clean(result, mem):
@@ -705,6 +714,12 @@ def main():
     log(f"{len(result['guests'])} guests: " + ", ".join(g["name"] for g in result["guests"]))
     if len(result["guests"]) < 3:
         raise SystemExit("Too few usable guests this run; not publishing.")
+    if engine == "claude" or os.environ.get("ANTHROPIC_API_KEY"):
+        try:
+            log("Looking up guest emails…")
+            add_contacts(sb, result["guests"])
+        except Exception as e:
+            log(f"Email search failed, continuing without: {e}")
 
     out_dir = ROOT / "out"
     out_dir.mkdir(exist_ok=True)
@@ -730,12 +745,6 @@ def main():
     if sb:
         rid = publish(sb, week, result, audio_url, seconds, model, args.force, published=not args.hidden)
         log(f"Published run {rid} for week {week}")
-        if engine == "claude" or os.environ.get("ANTHROPIC_API_KEY"):
-            try:
-                log("Looking up guest contacts…")
-                claude_find_contacts(sb, result["guests"])
-            except Exception as e:
-                log(f"Contact search failed, continuing without: {e}")
     else:
         log(f"Dry run saved to {out_dir}")
 
